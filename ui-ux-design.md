@@ -1,4 +1,3 @@
-
 # UI/UX Design & Component Structure
 
 ## Overview
@@ -378,3 +377,556 @@ const Card: React.FC<CardProps> = ({ card, onMove, onEdit, onDelete, isDragging 
 interface ColumnProps {
   column: Column;
   cards: Card[];
+  onAddCard: (columnId: string) => void;
+  onMoveCard: (cardId: string, toColumnId: string, position: number) => void;
+  onEditColumn: (column: Column) => void;
+  onDeleteColumn: (columnId: string) => void;
+}
+
+const Column: React.FC<ColumnProps> = ({
+  column,
+  cards,
+  onAddCard,
+  onMoveCard,
+  onEditColumn,
+  onDeleteColumn
+}) => {
+  const [{ isOver }, drop] = useDrop({
+    accept: 'CARD',
+    drop: (item: DragItem, monitor) => {
+      const didDrop = monitor.didDrop();
+      if (didDrop) return;
+      
+      onMoveCard(item.cardId, column.id, cards.length);
+    },
+    collect: (monitor) => ({
+      isOver: monitor.isOver()
+    })
+  });
+  
+  const isWipLimitExceeded = column.wipLimit && cards.length >= column.wipLimit;
+  
+  return (
+    <div 
+      ref={drop}
+      className={`column ${isOver ? 'drag-over' : ''} ${isWipLimitExceeded ? 'wip-exceeded' : ''}`}
+    >
+      <div className="column-header">
+        <h2>{column.name}</h2>
+        <span className="card-count">
+          {cards.length}
+          {column.wipLimit && ` / ${column.wipLimit}`}
+        </span>
+        <ColumnMenu 
+          onEdit={() => onEditColumn(column)}
+          onDelete={() => onDeleteColumn(column.id)}
+        />
+      </div>
+      
+      <div className="card-list">
+        {cards.map((card, index) => (
+          <Card
+            key={card.id}
+            card={card}
+            onMove={onMoveCard}
+            onEdit={handleEditCard}
+            onDelete={handleDeleteCard}
+          />
+        ))}
+      </div>
+      
+      <button 
+        className="add-card-button"
+        onClick={() => onAddCard(column.id)}
+        disabled={isWipLimitExceeded}
+      >
+        + Add Card
+      </button>
+    </div>
+  );
+};
+```
+
+#### 3. BoardView Component
+
+```typescript
+const BoardView: React.FC = () => {
+  const { boardId } = useParams();
+  const { board, columns, cards, loading } = useBoard(boardId);
+  const { socket } = useWebSocket();
+  const [filters, setFilters] = useState<BoardFilters>({});
+  const [selectedCard, setSelectedCard] = useState<Card | null>(null);
+  
+  // Real-time updates
+  useEffect(() => {
+    if (!socket || !boardId) return;
+    
+    socket.emit('board.join', { boardId });
+    
+    socket.on('card.created', handleCardCreated);
+    socket.on('card.updated', handleCardUpdated);
+    socket.on('card.moved', handleCardMoved);
+    socket.on('card.deleted', handleCardDeleted);
+    
+    return () => {
+      socket.emit('board.leave', { boardId });
+      socket.off('card.created');
+      socket.off('card.updated');
+      socket.off('card.moved');
+      socket.off('card.deleted');
+    };
+  }, [socket, boardId]);
+  
+  if (loading) return <LoadingSpinner />;
+  if (!board) return <ErrorState message="Board not found" />;
+  
+  return (
+    <div className="board-view">
+      <BoardHeader board={board} />
+      
+      <BoardFilters 
+        filters={filters}
+        onChange={setFilters}
+      />
+      
+      <div className="columns-container">
+        {columns.map(column => (
+          <Column
+            key={column.id}
+            column={column}
+            cards={getFilteredCards(cards, column.id, filters)}
+            onAddCard={handleAddCard}
+            onMoveCard={handleMoveCard}
+            onEditColumn={handleEditColumn}
+            onDeleteColumn={handleDeleteColumn}
+          />
+        ))}
+        
+        <button className="add-column-button" onClick={handleAddColumn}>
+          + Add Column
+        </button>
+      </div>
+      
+      {selectedCard && (
+        <CardDetailModal
+          card={selectedCard}
+          onClose={() => setSelectedCard(null)}
+          onUpdate={handleUpdateCard}
+        />
+      )}
+    </div>
+  );
+};
+```
+
+## Drag and Drop Implementation
+
+### Using @dnd-kit
+
+```typescript
+import { DndContext, DragOverlay, closestCorners } from '@dnd-kit/core';
+import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
+
+const BoardView: React.FC = () => {
+  const [activeCard, setActiveCard] = useState<Card | null>(null);
+  
+  const handleDragStart = (event: DragStartEvent) => {
+    const { active } = event;
+    setActiveCard(cards.find(c => c.id === active.id) || null);
+  };
+  
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    
+    if (!over) return;
+    
+    const activeCard = cards.find(c => c.id === active.id);
+    const overColumn = columns.find(c => c.id === over.id);
+    
+    if (activeCard && overColumn) {
+      moveCard(activeCard.id, overColumn.id, 0);
+    }
+    
+    setActiveCard(null);
+  };
+  
+  return (
+    <DndContext
+      collisionDetection={closestCorners}
+      onDragStart={handleDragStart}
+      onDragEnd={handleDragEnd}
+    >
+      <div className="columns-container">
+        {columns.map(column => (
+          <SortableContext
+            key={column.id}
+            items={getColumnCards(column.id)}
+            strategy={verticalListSortingStrategy}
+          >
+            <Column column={column} cards={getColumnCards(column.id)} />
+          </SortableContext>
+        ))}
+      </div>
+      
+      <DragOverlay>
+        {activeCard && <Card card={activeCard} isDragging />}
+      </DragOverlay>
+    </DndContext>
+  );
+};
+```
+
+## State Management
+
+### Using Zustand
+
+```typescript
+// stores/boardStore.ts
+interface BoardState {
+  boards: Board[];
+  currentBoard: Board | null;
+  columns: Column[];
+  cards: Card[];
+  loading: boolean;
+  error: string | null;
+  
+  // Actions
+  fetchBoards: () => Promise<void>;
+  fetchBoard: (boardId: string) => Promise<void>;
+  createCard: (columnId: string, card: CreateCardRequest) => Promise<void>;
+  updateCard: (cardId: string, updates: Partial<Card>) => Promise<void>;
+  moveCard: (cardId: string, toColumnId: string, position: number) => Promise<void>;
+  deleteCard: (cardId: string) => Promise<void>;
+}
+
+export const useBoardStore = create<BoardState>((set, get) => ({
+  boards: [],
+  currentBoard: null,
+  columns: [],
+  cards: [],
+  loading: false,
+  error: null,
+  
+  fetchBoards: async () => {
+    set({ loading: true });
+    try {
+      const boards = await api.getBoards();
+      set({ boards, loading: false });
+    } catch (error) {
+      set({ error: error.message, loading: false });
+    }
+  },
+  
+  createCard: async (columnId, cardData) => {
+    const card = await api.createCard(columnId, cardData);
+    set(state => ({
+      cards: [...state.cards, card]
+    }));
+  },
+  
+  moveCard: async (cardId, toColumnId, position) => {
+    // Optimistic update
+    set(state => ({
+      cards: state.cards.map(c => 
+        c.id === cardId 
+          ? { ...c, columnId: toColumnId, position }
+          : c
+      )
+    }));
+    
+    try {
+      await api.moveCard(cardId, toColumnId, position);
+    } catch (error) {
+      // Revert on error
+      get().fetchBoard(get().currentBoard!.id);
+    }
+  }
+}));
+```
+
+## Responsive Design
+
+### Breakpoints
+
+```css
+/* Mobile */
+@media (max-width: 640px) {
+  .columns-container {
+    flex-direction: column;
+  }
+  
+  .column {
+    width: 100%;
+    margin-bottom: 1rem;
+  }
+}
+
+/* Tablet */
+@media (min-width: 641px) and (max-width: 1024px) {
+  .columns-container {
+    overflow-x: auto;
+  }
+  
+  .column {
+    min-width: 280px;
+  }
+}
+
+/* Desktop */
+@media (min-width: 1025px) {
+  .columns-container {
+    display: flex;
+    gap: 1rem;
+  }
+  
+  .column {
+    flex: 1;
+    min-width: 300px;
+    max-width: 400px;
+  }
+}
+```
+
+## Keyboard Shortcuts
+
+```typescript
+const useKeyboardShortcuts = () => {
+  useEffect(() => {
+    const handleKeyPress = (e: KeyboardEvent) => {
+      // Cmd/Ctrl + K: Quick search
+      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+        e.preventDefault();
+        openQuickSearch();
+      }
+      
+      // Cmd/Ctrl + N: New card
+      if ((e.metaKey || e.ctrlKey) && e.key === 'n') {
+        e.preventDefault();
+        openNewCardModal();
+      }
+      
+      // Cmd/Ctrl + /: Show shortcuts
+      if ((e.metaKey || e.ctrlKey) && e.key === '/') {
+        e.preventDefault();
+        showShortcutsModal();
+      }
+      
+      // Escape: Close modal
+      if (e.key === 'Escape') {
+        closeModal();
+      }
+    };
+    
+    window.addEventListener('keydown', handleKeyPress);
+    return () => window.removeEventListener('keydown', handleKeyPress);
+  }, []);
+};
+```
+
+## Accessibility Features
+
+### ARIA Labels
+
+```typescript
+<button
+  aria-label="Add new card"
+  aria-describedby="add-card-tooltip"
+  onClick={handleAddCard}
+>
+  +
+</button>
+
+<div
+  role="region"
+  aria-label="Kanban board"
+  aria-describedby="board-description"
+>
+  {/* Board content */}
+</div>
+```
+
+### Focus Management
+
+```typescript
+const CardDetailModal: React.FC<CardDetailModalProps> = ({ card, onClose }) => {
+  const modalRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  
+  useEffect(() => {
+    // Store previous focus
+    previousFocusRef.current = document.activeElement as HTMLElement;
+    
+    // Focus modal
+    modalRef.current?.focus();
+    
+    return () => {
+      // Restore focus on close
+      previousFocusRef.current?.focus();
+    };
+  }, []);
+  
+  return (
+    <div
+      ref={modalRef}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="card-title"
+      tabIndex={-1}
+    >
+      {/* Modal content */}
+    </div>
+  );
+};
+```
+
+## Loading States
+
+```typescript
+const LoadingCard: React.FC = () => (
+  <div className="card skeleton">
+    <div className="skeleton-title" />
+    <div className="skeleton-text" />
+    <div className="skeleton-footer" />
+  </div>
+);
+
+const LoadingBoard: React.FC = () => (
+  <div className="board-view">
+    <div className="skeleton-header" />
+    <div className="columns-container">
+      {[1, 2, 3, 4].map(i => (
+        <div key={i} className="column">
+          <div className="skeleton-column-header" />
+          <LoadingCard />
+          <LoadingCard />
+          <LoadingCard />
+        </div>
+      ))}
+    </div>
+  </div>
+);
+```
+
+## Error States
+
+```typescript
+const ErrorState: React.FC<{ message: string; onRetry?: () => void }> = ({
+  message,
+  onRetry
+}) => (
+  <div className="error-state">
+    <div className="error-icon">⚠️</div>
+    <h3>Something went wrong</h3>
+    <p>{message}</p>
+    {onRetry && (
+      <button onClick={onRetry}>Try Again</button>
+    )}
+  </div>
+);
+
+const EmptyState: React.FC<{ message: string; action?: React.ReactNode }> = ({
+  message,
+  action
+}) => (
+  <div className="empty-state">
+    <div className="empty-icon">📋</div>
+    <h3>{message}</h3>
+    {action}
+  </div>
+);
+```
+
+## Animation and Transitions
+
+```css
+/* Card animations */
+.card {
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+
+.card.dragging {
+  opacity: 0.5;
+  transform: rotate(5deg);
+}
+
+/* Modal animations */
+.modal-overlay {
+  animation: fadeIn 0.2s ease;
+}
+
+.modal-content {
+  animation: slideUp 0.3s ease;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes slideUp {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+```
+
+## Performance Optimization
+
+### Virtual Scrolling for Large Lists
+
+```typescript
+import { FixedSizeList } from 'react-window';
+
+const CardList: React.FC<{ cards: Card[] }> = ({ cards }) => {
+  const Row = ({ index, style }: { index: number; style: React.CSSProperties }) => (
+    <div style={style}>
+      <Card card={cards[index]} />
+    </div>
+  );
+  
+  return (
+    <FixedSizeList
+      height={600}
+      itemCount={cards.length}
+      itemSize={120}
+      width="100%"
+    >
+      {Row}
+    </FixedSizeList>
+  );
+};
+```
+
+### Memoization
+
+```typescript
+const Card = React.memo<CardProps>(({ card, onMove, onEdit, onDelete }) => {
+  // Component implementation
+}, (prevProps, nextProps) => {
+  return prevProps.card.id === nextProps.card.id &&
+         prevProps.card.updatedAt === nextProps.card.updatedAt;
+});
+```
+
+## Conclusion
+
+This UI/UX design provides:
+- Intuitive kanban board interface
+- Comprehensive component structure
+- Responsive design for all devices
+- Accessibility compliance
+- Smooth animations and transitions
+- Performance optimizations
+- Real-time collaboration features
+
+The design ensures an excellent user experience while maintaining enterprise-grade functionality and scalability.
