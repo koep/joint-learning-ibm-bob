@@ -23,7 +23,7 @@ public class BoardResource {
         Board board = Board.findById(id);
         if (board == null) return Response.status(404).build();
         
-        List<Column> columns = Column.find("boardId", id).list();
+        List<BoardColumn> columns = BoardColumn.find("boardId", id).list();
         List<Card> cards = Card.find("boardId", id).list();
         List<Label> labels = Label.find("boardId", id).list();
         

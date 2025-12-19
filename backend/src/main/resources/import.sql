@@ -88,9 +88,9 @@ INSERT INTO card_assignees (card_id, user_id) VALUES
 ('c0000010-0000-0000-0000-000000000010', '33333333-3333-3333-3333-333333333333');
 
 -- Add some comments
-INSERT INTO comments (card_id, user_id, content) VALUES 
-('c0000004-0000-0000-0000-000000000004', '22222222-2222-2222-2222-222222222222', 'Great progress on the UI! The drag-and-drop works smoothly.'),
-('c0000004-0000-0000-0000-000000000004', '33333333-3333-3333-3333-333333333333', 'Thanks! Working on the responsive design next.'),
-('c0000005-0000-0000-0000-000000000005', '33333333-3333-3333-3333-333333333333', 'WebSocket connection is stable. Testing with multiple users now.'),
-('c0000006-0000-0000-0000-000000000006', '22222222-2222-2222-2222-222222222222', 'Looks good! Just need to add markdown support for comments.'),
-('c0000008-0000-0000-0000-000000000008', '33333333-3333-3333-3333-333333333333', 'Project structure looks clean and well-organized!');
+INSERT INTO comments (id, card_id, user_id, content) VALUES
+('e0000001-0000-0000-0000-000000000001', 'c0000004-0000-0000-0000-000000000004', '22222222-2222-2222-2222-222222222222', 'Great progress on the UI! The drag-and-drop works smoothly.'),
+('e0000002-0000-0000-0000-000000000002', 'c0000004-0000-0000-0000-000000000004', '33333333-3333-3333-3333-333333333333', 'Thanks! Working on the responsive design next.'),
+('e0000003-0000-0000-0000-000000000003', 'c0000005-0000-0000-0000-000000000005', '33333333-3333-3333-3333-333333333333', 'WebSocket connection is stable. Testing with multiple users now.'),
+('e0000004-0000-0000-0000-000000000004', 'c0000006-0000-0000-0000-000000000006', '22222222-2222-2222-2222-222222222222', 'Looks good! Just need to add markdown support for comments.'),
+('e0000005-0000-0000-0000-000000000005', 'c0000008-0000-0000-0000-000000000008', '33333333-3333-3333-3333-333333333333', 'Project structure looks clean and well-organized!');

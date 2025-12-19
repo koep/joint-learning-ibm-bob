@@ -8,7 +8,7 @@ import java.util.UUID;
 @Entity
 @Table(name = "comments")
 public class Comment extends PanacheEntityBase {
-    @Id @GeneratedValue public UUID id;
+    @Id @GeneratedValue(generator = "UUID") public UUID id;
     @Column(name = "card_id") public UUID cardId;
     @Column(name = "user_id") public UUID userId;
     public String content;
